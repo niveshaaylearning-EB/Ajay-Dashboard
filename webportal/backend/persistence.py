@@ -13,10 +13,13 @@ from fastapi import HTTPException, Request
 from portfolio_data import BUY_PRICE_DETAILS, PORTFOLIOS_DATA
 from common.admin import is_admin_email
 from common.json_store import save_json as _common_save_json
+from common.kv_store import bootstrap_file_from_pg as _bootstrap_from_pg, pg_put_raw as _pg_put_raw
 
 _CLIENTS_FILE = Path(__file__).parent / "clients.json"
 _CLIENT_ID_MAP_FILE = Path(__file__).parent / "client_id_map.json"
 _CLIENT_CAPITAL_FILE = Path(__file__).parent / "client_capital.json"
+for _f in (_CLIENTS_FILE, _CLIENT_ID_MAP_FILE, _CLIENT_CAPITAL_FILE):
+    _bootstrap_from_pg(_f)
 
 def _load_clients() -> dict:
     """{client_key: display_name, ...} -- this dashboard's clients are added
@@ -35,12 +38,15 @@ BASKET_DISPLAY_NAMES = _load_clients()
 _PORTFOLIOS_FILE  = Path(__file__).parent / "portfolios.json"
 _BUY_PRICE_FILE   = Path(__file__).parent / "buy_price_data.json"
 _RH_FILE          = Path(__file__).parent / "rebalance_history.json"
-_GAINS_FILE       = Path(__file__).parent / "gains_statement.json"
+_GAINS_FILE       = Path(__file__).parent / "gains_statement.json"  # derived/recomputable -- not mirrored to Postgres
 _HIST_INDEX_FILE  = Path(__file__).parent / "historical_index.json"
 _UNDO_FILE        = Path(__file__).parent / "undo_snapshots.json"
 _ROLLBACK_FILE    = Path(__file__).parent / "rollback_points.json"
 _MAX_ROLLBACK_PTS = 5
 _ACTIVITY_LOG_FILE = Path(__file__).parent / "activity_log.json"
+for _f in (_PORTFOLIOS_FILE, _BUY_PRICE_FILE, _RH_FILE, _HIST_INDEX_FILE,
+           _UNDO_FILE, _ROLLBACK_FILE, _ACTIVITY_LOG_FILE):
+    _bootstrap_from_pg(_f)
 
 # ── In-memory JSON cache — files are read once then served from RAM ───────────
 # Invalidated immediately on every write so stale data is never served --
@@ -93,7 +99,9 @@ def _log_activity(action: str, user: str, details: dict):
             "ts": datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC"),
             "details": details,
         })
-        _ACTIVITY_LOG_FILE.write_text(json.dumps(log[:500], indent=2))
+        content = json.dumps(log[:500], indent=2)
+        _ACTIVITY_LOG_FILE.write_text(content)
+        _pg_put_raw(_ACTIVITY_LOG_FILE.name, content)
     except Exception as e:
         print(f"[activity-log] {e}")
 
@@ -368,8 +376,10 @@ def _load_historical_index() -> dict:
 
 
 def _save_historical_index(hi: dict) -> None:
+    content = json.dumps(hi, indent=2, ensure_ascii=False)
     with open(_HIST_INDEX_FILE, "w", encoding="utf-8") as f:
-        json.dump(hi, f, indent=2, ensure_ascii=False)
+        f.write(content)
+    _pg_put_raw(_HIST_INDEX_FILE.name, content)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -387,8 +397,10 @@ def _load_undo_snapshots() -> dict:
 
 
 def _save_undo_snapshots(data: dict) -> None:
+    content = json.dumps(data, indent=2, ensure_ascii=False)
     with open(_UNDO_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write(content)
+    _pg_put_raw(_UNDO_FILE.name, content)
 
 
 def _auto_save_rollback() -> None:

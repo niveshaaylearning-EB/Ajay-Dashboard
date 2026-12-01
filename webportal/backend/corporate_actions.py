@@ -27,6 +27,7 @@ from persistence import (
     _LIQUIDCASE_CODE,
 )
 from common.json_store import save_json as _common_save_json
+from common.kv_store import bootstrap_file_from_pg as _bootstrap_from_pg
 from buy_price_gains import (
     _parse_buy_events, _current_series_buy_events, _date_to_ts, _add_event,
     _recalc_basket_buy_prices,
@@ -35,6 +36,7 @@ from buy_price_gains import (
 router = APIRouter()
 
 _CA_FILE = Path(__file__).parent / "corporate_actions.json"
+_bootstrap_from_pg(_CA_FILE)
 _ca_mem: list | None = None
 
 VALID_TYPES = {"split", "bonus", "demerger"}

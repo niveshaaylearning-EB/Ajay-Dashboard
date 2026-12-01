@@ -47,7 +47,11 @@ def github_push(repo_relative_path: str, content: str, raise_on_error: bool = Fa
 
 
 def save_json(filepath: str, data, repo_relative_path: str, sync: bool = False, raise_on_error: bool = False) -> None:
-    """Write JSON to disk, then push to GitHub (blocking if sync else background thread)."""
+    """Write JSON to disk, then push to GitHub (blocking if sync else background thread).
+    Also mirrors the write to Postgres (see common/kv_store.py) so the data
+    survives a fresh container/deployment with no volume mount for this
+    specific file -- the GitHub push is best-effort/rate-limited and the
+    file itself is only as durable as whatever host volume is configured."""
     content = json.dumps(data, indent=2, ensure_ascii=False)
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(content)
@@ -55,6 +59,11 @@ def save_json(filepath: str, data, repo_relative_path: str, sync: bool = False, 
         github_push(repo_relative_path, content, raise_on_error=raise_on_error)
     else:
         threading.Thread(target=github_push, args=(repo_relative_path, content), daemon=True).start()
+    try:
+        from common.kv_store import pg_put_raw
+        pg_put_raw(os.path.basename(filepath), content)
+    except Exception as e:
+        print(f"[json_store] Postgres mirror failed for {filepath}: {e}")
 
 
 def load_json(filepath: str, default):
@@ -62,6 +71,15 @@ def load_json(filepath: str, default):
         if os.path.exists(filepath):
             with open(filepath, encoding="utf-8") as f:
                 return json.load(f)
+        # File missing -- try restoring it from Postgres before falling back
+        # to the in-code default (fresh container / new deployment with no
+        # volume mount for this file).
+        from common.kv_store import pg_get_raw
+        content = pg_get_raw(os.path.basename(filepath))
+        if content is not None:
+            with open(filepath, "w", encoding="utf-8") as f:
+                f.write(content)
+            return json.loads(content)
     except Exception:
         pass
     return default

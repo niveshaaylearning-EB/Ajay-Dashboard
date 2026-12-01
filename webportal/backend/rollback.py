@@ -10,8 +10,12 @@ from persistence import (
     _PORTFOLIOS_FILE, _BUY_PRICE_FILE, _RH_FILE, _ROLLBACK_FILE, _MAX_ROLLBACK_PTS,
     _require_admin,
 )
+from common.kv_store import pg_put_raw as _pg_put_raw
 
 router = APIRouter()
+
+# Bootstrapped from Postgres at import time by persistence.py (which defines
+# _ROLLBACK_FILE) -- no need to repeat that here.
 
 def _load_rollback_points() -> list:
     try:
@@ -22,7 +26,9 @@ def _load_rollback_points() -> list:
     return []
 
 def _save_rollback_points(points: list) -> None:
-    _ROLLBACK_FILE.write_text(json.dumps(points, indent=2, ensure_ascii=False), encoding="utf-8")
+    content = json.dumps(points, indent=2, ensure_ascii=False)
+    _ROLLBACK_FILE.write_text(content, encoding="utf-8")
+    _pg_put_raw(_ROLLBACK_FILE.name, content)
 
 
 @router.get("/api/rollback-points")

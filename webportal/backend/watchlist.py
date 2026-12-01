@@ -22,10 +22,12 @@ from pydantic import BaseModel
 
 from config import YF_HEADERS, YF_SYMBOL_MAP
 from persistence import _get_request_email, _log_activity, _save_and_push, BASKET_DISPLAY_NAMES
+from common.kv_store import bootstrap_file_from_pg as _bootstrap_from_pg
 
 router = APIRouter()
 
 _WATCHLIST_FILE = Path(__file__).parent / "watchlist.json"
+_bootstrap_from_pg(_WATCHLIST_FILE)
 _watchlist_mem: list | None = None
 
 STATUSES = [
