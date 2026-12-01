@@ -22,27 +22,32 @@ engine = create_engine(
     pool_pre_ping=True,
 )
 
-@event.listens_for(engine, "connect")
-def _set_sqlite_pragmas(dbapi_conn, _record):
-    """
-    Applied once per physical connection:
-    - WAL mode:  readers never block writers; writers never block readers.
-                 Critical for concurrent access — without this SQLite uses
-                 exclusive locks and every write blocks all reads.
-    - synchronous=NORMAL: safe for WAL mode, 3-5× faster than FULL.
-    - busy_timeout=10000: instead of instant "database is locked" errors,
-                          wait up to 10 seconds for the lock to clear.
-    - cache_size / mmap_size: keep hot pages in memory, reduce disk I/O.
-    - temp_store=MEMORY: temp tables in RAM, not disk.
-    """
-    cur = dbapi_conn.cursor()
-    cur.execute("PRAGMA journal_mode=WAL")
-    cur.execute("PRAGMA synchronous=NORMAL")
-    cur.execute("PRAGMA busy_timeout=10000")
-    cur.execute("PRAGMA cache_size=20000")
-    cur.execute("PRAGMA mmap_size=268435456")   # 256 MB memory-mapped I/O
-    cur.execute("PRAGMA temp_store=MEMORY")
-    cur.close()
+if SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragmas(dbapi_conn, _record):
+        """
+        Applied once per physical connection:
+        - WAL mode:  readers never block writers; writers never block readers.
+                     Critical for concurrent access — without this SQLite uses
+                     exclusive locks and every write blocks all reads.
+        - synchronous=NORMAL: safe for WAL mode, 3-5× faster than FULL.
+        - busy_timeout=10000: instead of instant "database is locked" errors,
+                              wait up to 10 seconds for the lock to clear.
+        - cache_size / mmap_size: keep hot pages in memory, reduce disk I/O.
+        - temp_store=MEMORY: temp tables in RAM, not disk.
+
+        SQLite-only -- these are PRAGMA statements, meaningless (and a syntax
+        error) against any other database, so this whole hook is skipped
+        entirely when DATABASE_URL points elsewhere (e.g. Postgres).
+        """
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=10000")
+        cur.execute("PRAGMA cache_size=20000")
+        cur.execute("PRAGMA mmap_size=268435456")   # 256 MB memory-mapped I/O
+        cur.execute("PRAGMA temp_store=MEMORY")
+        cur.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
